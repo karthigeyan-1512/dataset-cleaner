@@ -1,6 +1,7 @@
+import os
 import streamlit as st
 import pandas as pd
-import google.generativeai as genai
+from groq import Groq
 import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -93,13 +94,24 @@ st.markdown("""
 
 # Initialize API
 @st.cache_resource
-def init_genai():
+def init_groq():
     try:
-        genai.configure(api_key="enter your api key here")
-        return True
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            try:
+                api_key = st.secrets["GROQ_API_KEY"]
+            except Exception:
+                api_key = None
+
+        if not api_key:
+            st.warning("Set the GROQ_API_KEY environment variable or add it to Streamlit secrets to enable AI responses.")
+            return None
+
+        client = Groq(api_key=api_key)
+        return client
     except Exception as e:
-        st.error(f"Error initializing Gemini AI: {str(e)}")
-        return False
+        st.error(f"Error initializing Groq AI: {str(e)}")
+        return None
 
 # ---------- Enhanced Functions ----------
 @st.cache_data
@@ -228,7 +240,8 @@ def clean_dataset(df, remove_duplicates=True, remove_nulls=True, remove_poisoned
 
 def chatbot_response(user_input, df=None):
     """Enhanced chatbot response with better context"""
-    if not init_genai():
+    client = init_groq()
+    if client is None:
         return "❌ AI service unavailable. Please check your API configuration."
     
     dataset_context = ""
@@ -262,8 +275,18 @@ def chatbot_response(user_input, df=None):
     """
 
     try:
-        response = genai.GenerativeModel("gemini-2.5-flash").generate_content(prompt)
-        return response.text
+        completion = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt,
+                }
+            ],
+            temperature=0.7,
+            max_tokens=400,
+        )
+        return completion.choices[0].message.content
     except Exception as e:
         return f"❌ Error generating response: {str(e)}"
 
@@ -715,7 +738,7 @@ Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 st.markdown("---")
 st.markdown(
     "<div style='text-align: center; color: #666;'>"
-    "🛡️ AI Dataset Cleaner | Built with Streamlit & Google Gemini | "
+    "🛡️ AI Dataset Cleaner | Built with Streamlit & Groq | "
     f"Current Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
     "</div>", 
     unsafe_allow_html=True
